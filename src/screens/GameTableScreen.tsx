@@ -55,6 +55,7 @@ import { useHeartbeat } from '../lib/heartbeat';
 import { useReconnectOnFocus } from '../lib/reconnectOnFocus';
 import { OnboardingTip } from '../components/OnboardingTip';
 import { gameClient } from '../lib/gameClient';
+import { effectiveScoreHistory } from '../lib/scoreHistory';
 import { leaveWithConfirm } from '../lib/leaveWithConfirm';
 import { freezeWithConfirm } from '../lib/freezeWithConfirm';
 import { confirm } from '../lib/confirmDialog';
@@ -446,7 +447,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       const players: VMPlayer[] = mpPlayers.map((p) => {
         const score = handScores.find((s) => s.session_id === p.session_id);
         // Aggregated history-derived totals
-        const history = snapshot?.score_history ?? [];
+        const history = effectiveScoreHistory(snapshot);
         let total = 0;
         for (const h of history) {
           const row = h.scores?.find((s) => s.session_id === p.session_id);

@@ -25,6 +25,7 @@ import { useRoomStore } from '../store/roomStore';
 import { OnboardingTip } from '../components/OnboardingTip';
 import { UserAvatar } from '../components/UserAvatar';
 import { computeSettlement } from '../../supabase/functions/_shared/engine/stakes';
+import { effectiveScoreHistory } from '../lib/scoreHistory';
 
 // Compact result row for one player in a closed hand.
 export interface HandResultRow {
@@ -127,7 +128,7 @@ export const ScoreboardModal: React.FC<ScoreboardModalProps> = ({
   const snapshot = useRoomStore((s) => s.snapshot);
   const derivedHistory: HandResult[] = React.useMemo(() => {
     if (scoreHistory && scoreHistory.length > 0) return scoreHistory;
-    const sh = snapshot?.score_history ?? [];
+    const sh = effectiveScoreHistory(snapshot);
     if (!sh.length) return [];
     // The room snapshot only carries the CURRENT hand's starting_seat;
     // older hands aren't stored. Rotate +1 per hand (see continueHand.ts):

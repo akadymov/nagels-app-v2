@@ -29,6 +29,7 @@ import { PlayingCard, type Rank } from '../../components/cards';
 import { ScoreboardModal, type PlayerScore } from '../ScoreboardModal';
 import { RatingSettlementModal } from '../RatingSettlementModal';
 import { gameClient } from '../../lib/gameClient';
+import { effectiveScoreHistory } from '../../lib/scoreHistory';
 import { useChatTooltipStore } from '../../store/chatTooltipStore';
 import { useAuthStore } from '../../store/authStore';
 import { getDiscordProfile } from '../../lib/discord/bootstrap';
@@ -168,7 +169,7 @@ export const DesktopGameLayout: React.FC<Props> = (props) => {
     ? (() => {
         const players = snapshot?.players ?? [];
         const handScores = snapshot?.hand_scores ?? [];
-        const history = snapshot?.score_history ?? [];
+        const history = effectiveScoreHistory(snapshot);
         const totals: Record<string, number> = {};
         for (const h of history) {
           for (const row of h.scores ?? []) {
@@ -398,7 +399,7 @@ function buildLeftPaneData(args: {
   if (isMultiplayer) {
     const players = snapshot?.players ?? [];
     const handScores = snapshot?.hand_scores ?? [];
-    const history = snapshot?.score_history ?? [];
+    const history = effectiveScoreHistory(snapshot);
     const room = snapshot?.room ?? null;
     const hand = snapshot?.current_hand ?? null;
     const last = snapshot?.last_closed_trick ?? null;
