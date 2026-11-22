@@ -142,7 +142,8 @@
     "title": "Chat",
     "empty": "Aucun message — dis bonjour !",
     "placeholder": "Message",
-    "send": "Envoyer"
+    "send": "Envoyer",
+    "dragHandle": "Fais glisser pour agrandir ou fermer le chat"
   },
   "scoreboard": {
     "hand": "Manche",

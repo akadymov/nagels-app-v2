@@ -144,7 +144,8 @@
     "title": "Chat",
     "empty": "No messages yet — say hi!",
     "placeholder": "Message",
-    "send": "Send"
+    "send": "Send",
+    "dragHandle": "Drag to resize or close chat"
   },
   "scoreboard": {
     "hand": "Hand",

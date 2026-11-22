@@ -6,16 +6,19 @@
  * 'chat' event on the same room:${id} channel that drives state sync,
  * so no extra DB writes and no separate auth flow.
  *
- * Styled as a bottom-anchored sheet for compact display on phones; the
- * caller decides when it's visible (Modal wrapper for GameTable, inline
- * View for BettingPhase).
+ * On phones (`mode="modal"`) it is a top drawer: slides down from the
+ * top (where the Chat button lives), swipe the bottom handle up to
+ * dismiss or down to pull it to full height. Sized from visualViewport
+ * so the input always sits right above the on-screen keyboard. Desktop
+ * hosts mount it `inline` as a side panel.
  */
 
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Modal, View, Text, TextInput, Pressable, FlatList, StyleSheet,
-  KeyboardAvoidingView, Platform,
+  KeyboardAvoidingView, Platform, Animated, Easing, PanResponder, Dimensions,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '../hooks/useTheme';
 import { Spacing, Radius } from '../constants';
@@ -107,35 +110,63 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
       requestAnimationFrame(scrollListToEnd);
     });
   };
-  // iOS Safari does not shrink window.innerHeight when the on-screen
-  // keyboard appears, so a bottom-anchored Modal sheet stays UNDER the
-  // keyboard and the input becomes invisible. Track the keyboard
-  // height (= layoutViewport - visualViewport) and lift the sheet by
-  // that amount. visualViewport is the only reliable signal on iOS
-  // Safari for this — there's no `keyboardWillShow` on web.
-  const [keyboardOffset, setKeyboardOffset] = useState(0);
+  // ── Top drawer geometry (modal mode) ─────────────────────────────
+  // The sheet hangs from the TOP of the VISIBLE viewport and is sized
+  // in px from window.visualViewport — the only signal that tracks the
+  // on-screen keyboard on both iOS Safari (keyboard overlays, layout
+  // viewport scrolls by offsetTop) and Android Chrome (layout viewport
+  // shrinks). While the input is focused the sheet fills the whole
+  // visible area, so the input sits right above the keyboard with no
+  // gap and nothing has to be "lifted".
+  const insets = useSafeAreaInsets();
+  const [viewport, setViewport] = useState(() => readViewport());
+  const [inputFocused, setInputFocused] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   useEffect(() => {
-    if (Platform.OS !== 'web' || !visible) return;
-    if (typeof window === 'undefined' || !window.visualViewport) return;
-    const vv = window.visualViewport;
-    const recompute = () => {
-      const raw = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
-      // iOS Safari renders its autofill accessory bar (↑ ↓ ✓) OVER our
-      // HTML content, ABOVE the keyboard. visualViewport.height does
-      // not subtract it, so add ~56px of headroom when the keyboard is
-      // up — otherwise the bar covers the chat input.
-      const offset = raw > 0 ? raw + 56 : 0;
-      setKeyboardOffset(offset);
-    };
+    if (mode !== 'modal' || !visible) return;
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const recompute = () => setViewport(readViewport());
     recompute();
-    vv.addEventListener('resize', recompute);
-    vv.addEventListener('scroll', recompute);
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', recompute);
+    vv?.addEventListener('scroll', recompute);
+    window.addEventListener('resize', recompute);
     return () => {
-      vv.removeEventListener('resize', recompute);
-      vv.removeEventListener('scroll', recompute);
-      setKeyboardOffset(0);
+      vv?.removeEventListener('resize', recompute);
+      vv?.removeEventListener('scroll', recompute);
+      window.removeEventListener('resize', recompute);
     };
-  }, [visible]);
+  }, [mode, visible]);
+
+  // iOS Safari draws its form accessory bar (↑ ↓ ✓) over page content
+  // above the keyboard and visualViewport.height does not subtract it.
+  const iosAccessoryPad = inputFocused && isIOSWeb() ? 44 : 0;
+  const fullHeight = Math.max(240, viewport.height - iosAccessoryPad - DRAWER_BOTTOM_GAP);
+  const restHeight = Math.min(fullHeight, Math.round(viewport.height * 0.7));
+  const sheetHeight = inputFocused || expanded ? fullHeight : restHeight;
+
+  const heightAnim = useRef(new Animated.Value(sheetHeight)).current;
+  const slideAnim = useRef(new Animated.Value(-sheetHeight)).current;
+  const sheetHeightRef = useRef(sheetHeight);
+  sheetHeightRef.current = sheetHeight;
+  const fullHeightRef = useRef(fullHeight);
+  fullHeightRef.current = fullHeight;
+  const closingRef = useRef(false);
+
+  useEffect(() => {
+    heightAnim.setValue(sheetHeight);
+  }, [sheetHeight, heightAnim]);
+
+  // Slide in from above every time the drawer opens.
+  useEffect(() => {
+    if (mode !== 'modal' || !visible) return;
+    closingRef.current = false;
+    setExpanded(false);
+    slideAnim.setValue(-sheetHeightRef.current - insets.top);
+    Animated.timing(slideAnim, {
+      toValue: 0, duration: 220, easing: Easing.out(Easing.cubic), useNativeDriver: USE_NATIVE_DRIVER,
+    }).start();
+  }, [mode, visible, slideAnim, insets.top]);
 
   useEffect(() => {
     if (!visible) {
@@ -161,8 +192,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   // After we close the chat modal, the GameTable can render shifted
   // until a hard reload — restore window/document scroll explicitly.
   // No-op outside web; cheap on every close.
-  const handleClose = () => {
-    try { inputRef.current?.blur(); } catch {}
+  const finishClose = () => {
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
       // iOS Safari: closing the chat after the keyboard pushed the
       // viewport leaves the underlying GameTable rendered against stale
@@ -185,6 +215,54 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     }
     onClose();
   };
+
+  // Modal mode: slide the drawer back up, then hand control to the
+  // parent. Inline mode closes immediately.
+  const handleClose = () => {
+    try { inputRef.current?.blur(); } catch {}
+    if (mode !== 'modal') { finishClose(); return; }
+    if (closingRef.current) return;
+    closingRef.current = true;
+    Animated.timing(slideAnim, {
+      toValue: -sheetHeightRef.current - insets.top - 20,
+      duration: 180, easing: Easing.in(Easing.cubic), useNativeDriver: USE_NATIVE_DRIVER,
+    }).start(() => finishClose());
+  };
+
+  // Drag on the bottom handle: up = dismiss, down = pull the drawer
+  // out to (almost) full height; releasing snaps to the nearest state.
+  const pan = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: (_e, g) => Math.abs(g.dy) > 4,
+      onPanResponderMove: (_e, g) => {
+        if (g.dy < 0) {
+          slideAnim.setValue(g.dy);
+        } else {
+          slideAnim.setValue(0);
+          heightAnim.setValue(Math.min(fullHeightRef.current, sheetHeightRef.current + g.dy));
+        }
+      },
+      onPanResponderRelease: (_e, g) => {
+        const tap = Math.abs(g.dy) < 4;
+        if (tap) { setExpanded((v) => !v); return; }
+        if (g.dy < -60 || g.vy < -0.6) { handleCloseRef.current(); return; }
+        Animated.spring(slideAnim, { toValue: 0, useNativeDriver: USE_NATIVE_DRIVER, bounciness: 4 }).start();
+        if (g.dy > 60 || g.vy > 0.6) {
+          heightAnim.setValue(fullHeightRef.current);
+          setExpanded(true);
+        } else if (g.dy > 0) {
+          heightAnim.setValue(sheetHeightRef.current);
+        }
+      },
+      onPanResponderTerminate: () => {
+        Animated.spring(slideAnim, { toValue: 0, useNativeDriver: USE_NATIVE_DRIVER }).start();
+        heightAnim.setValue(sheetHeightRef.current);
+      },
+    }),
+  ).current;
+  const handleCloseRef = useRef(handleClose);
+  handleCloseRef.current = handleClose;
 
   const send = async () => {
     if (!sender) return;
@@ -244,17 +322,8 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
     // Still render so messages keep arriving / unread counter updates;
     // hosts simply don't mount this when they want it hidden.
   }
-  const body = (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      style={[
-        mode === 'inline' ? styles.inlineSheet : styles.sheet,
-        { backgroundColor: colors.surface, borderColor: colors.glassLight },
-        // Modal mode on web: lift the sheet by the keyboard height so
-        // the input row stays visible above the on-screen keyboard.
-        mode === 'modal' && keyboardOffset > 0 ? { marginBottom: keyboardOffset } : null,
-      ]}
-    >
+  const content = (
+    <>
           <View style={styles.header}>
             <Text style={[styles.title, { color: colors.textPrimary }]}>
               {t('chat.title', 'Chat')}
@@ -343,6 +412,8 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               placeholderTextColor={colors.textMuted}
               maxLength={500}
               onSubmitEditing={send}
+              onFocus={() => setInputFocused(true)}
+              onBlur={() => setInputFocused(false)}
               blurOnSubmit={false}
               returnKeyType="send"
               testID={`${testIdPrefix}-input`}
@@ -367,35 +438,117 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
               <Text style={styles.sendBtnText}>{t('chat.send', 'Send')}</Text>
             </Pressable>
           </View>
-        </KeyboardAvoidingView>
+    </>
   );
 
   if (mode === 'inline') {
-    return body;
+    return (
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={[styles.inlineSheet, { backgroundColor: colors.surface, borderColor: colors.glassLight }]}
+      >
+        {content}
+      </KeyboardAvoidingView>
+    );
   }
 
+  // Backdrop fade follows the drawer: fully dim when open, clear when
+  // the drawer has slid out of view.
+  const backdropOpacity = slideAnim.interpolate({
+    inputRange: [-(sheetHeight + insets.top), 0],
+    outputRange: [0, 1],
+    extrapolate: 'clamp',
+  });
+
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={handleClose}>
-      <View style={styles.backdrop}>
-        <Pressable style={styles.backdropTap} onPress={handleClose} />
-        {body}
+    <Modal visible={visible} animationType="none" transparent onRequestClose={handleClose}>
+      <View
+        style={[
+          styles.drawerRoot,
+          // Pin to the VISIBLE viewport (iOS scrolls the layout viewport
+          // under a fixed Modal when the keyboard opens).
+          Platform.OS === 'web' ? { top: viewport.offsetTop, height: viewport.height } : null,
+        ]}
+      >
+        <Animated.View style={[StyleSheet.absoluteFill, styles.backdrop, { opacity: backdropOpacity }]}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={handleClose} testID={`${testIdPrefix}-backdrop`} />
+        </Animated.View>
+        <Animated.View
+          style={[
+            styles.drawer,
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.glassLight,
+              height: heightAnim,
+              paddingTop: insets.top,
+              transform: [{ translateY: slideAnim }],
+            },
+          ]}
+          testID={`${testIdPrefix}-drawer`}
+        >
+          {content}
+          <View
+            {...pan.panHandlers}
+            style={styles.handleZone}
+            accessibilityRole="adjustable"
+            accessibilityLabel={t('chat.dragHandle', 'Drag to resize or close chat')}
+            testID={`${testIdPrefix}-handle`}
+          >
+            <View style={[styles.handleBar, { backgroundColor: colors.textMuted }]} />
+          </View>
+        </Animated.View>
       </View>
     </Modal>
   );
 };
 
+/** Bottom breathing room under the drawer so the backdrop stays tappable. */
+const DRAWER_BOTTOM_GAP = 8;
+const USE_NATIVE_DRIVER = Platform.OS !== 'web';
+
+function readViewport(): { height: number; offsetTop: number } {
+  if (Platform.OS === 'web' && typeof window !== 'undefined') {
+    const vv = window.visualViewport;
+    return {
+      height: Math.round(vv?.height ?? window.innerHeight),
+      offsetTop: Math.round(vv?.offsetTop ?? 0),
+    };
+  }
+  return { height: Dimensions.get('window').height, offsetTop: 0 };
+}
+
+function isIOSWeb(): boolean {
+  if (Platform.OS !== 'web' || typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  // iPadOS 13+ reports as Macintosh; touch points disambiguate it.
+  return /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && (navigator as any).maxTouchPoints > 1);
+}
+
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
-  backdropTap: { flex: 1 },
-  sheet: {
-    height: '70%',
-    borderTopLeftRadius: Radius.lg,
-    borderTopRightRadius: Radius.lg,
-    borderTopWidth: 1,
+  drawerRoot: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, overflow: 'hidden' },
+  backdrop: { backgroundColor: 'rgba(0,0,0,0.45)' },
+  drawer: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    borderBottomLeftRadius: Radius.lg,
+    borderBottomRightRadius: Radius.lg,
+    borderBottomWidth: 1,
     borderLeftWidth: 1,
     borderRightWidth: 1,
     overflow: 'hidden',
   },
+  handleZone: {
+    height: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    // Large enough to grab with a thumb; the bar itself is decorative.
+    // touchAction:none stops the browser from scrolling the page while
+    // the finger drags the handle (RN-Web passes it through).
+    ...(Platform.OS === 'web' ? ({ cursor: 'grab', touchAction: 'none' } as any) : null),
+  },
+  handleBar: { width: 44, height: 5, borderRadius: 3, opacity: 0.5 },
   inlineSheet: {
     flex: 1,
     borderRadius: Radius.lg,
