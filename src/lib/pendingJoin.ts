@@ -58,3 +58,25 @@ export function isValidNickname(name: string): boolean {
   const t = name.trim();
   return t.length >= 1 && t.length <= 20 && !isPlaceholderName(t);
 }
+
+const NAME_MAX_LEN = 20;
+const METADATA_NAME_KEYS = ['display_name', 'given_name', 'name', 'full_name'] as const;
+
+/**
+ * Name to seat a registered user under when joining via an invite link.
+ * Prefers the store name; if that is a placeholder ("Guest…"/empty), derives
+ * one from auth user_metadata. Returns null when nothing usable exists — the
+ * caller should then ask for a nickname instead of seating "Guest".
+ */
+export function resolveRegisteredJoinName(
+  storeName: string | null | undefined,
+  metadata: Record<string, unknown> | null | undefined,
+): string | null {
+  const candidates: unknown[] = [storeName, ...METADATA_NAME_KEYS.map((k) => metadata?.[k])];
+  for (const c of candidates) {
+    if (typeof c !== 'string') continue;
+    const t = c.trim().slice(0, NAME_MAX_LEN).trim();
+    if (!isPlaceholderName(t)) return t;
+  }
+  return null;
+}

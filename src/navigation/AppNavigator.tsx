@@ -41,6 +41,7 @@ import {
   loadPendingJoin,
   clearPendingJoin,
   makePendingJoin,
+  resolveRegisteredJoinName,
 } from '../lib/pendingJoin';
 import {
   resolveStartup,
@@ -317,7 +318,16 @@ const RejoinGuard: React.FC = () => {
       navigation.navigate('JoinRoom', { code, asSpectator });
       return;
     }
-    const displayName = useAuthStore.getState().displayName || 'Guest';
+    // Never seat a registered user as "Guest": fall back to their auth
+    // metadata, and if that has no usable name either, ask for a nickname.
+    const displayName = resolveRegisteredJoinName(
+      useAuthStore.getState().displayName,
+      (u as any)?.user_metadata,
+    );
+    if (!displayName) {
+      navigation.navigate('JoinRoom', { code, asSpectator });
+      return;
+    }
     const outcome = await performJoin({ code, asSpectator, displayName });
     if (outcome.ok) {
       await clearPendingJoin().catch(() => {});

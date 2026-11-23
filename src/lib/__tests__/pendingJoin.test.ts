@@ -10,6 +10,7 @@ import {
   isPlaceholderName,
   pickPrefillName,
   isValidNickname,
+  resolveRegisteredJoinName,
   PENDING_JOIN_TTL_MS,
 } from '../pendingJoin';
 
@@ -63,5 +64,27 @@ describe('isValidNickname', () => {
     expect(isValidNickname('a'.repeat(21))).toBe(false);
     expect(isValidNickname('Ryabina')).toBe(true);
     expect(isValidNickname('Guest')).toBe(false);
+  });
+});
+
+describe('resolveRegisteredJoinName', () => {
+  it('keeps a real store name', () => {
+    expect(resolveRegisteredJoinName('Ryabina', { display_name: 'Other' })).toBe('Ryabina');
+  });
+  it('falls back through metadata in order', () => {
+    expect(resolveRegisteredJoinName('Guest', { display_name: 'Dn', given_name: 'Gn' })).toBe('Dn');
+    expect(resolveRegisteredJoinName('', { given_name: ' Gn ', name: 'N' })).toBe('Gn');
+    expect(resolveRegisteredJoinName(null, { name: 'N', full_name: 'F' })).toBe('N');
+    expect(resolveRegisteredJoinName('Guest 12', { full_name: 'Full Name' })).toBe('Full Name');
+  });
+  it('skips placeholder / non-string metadata values', () => {
+    expect(resolveRegisteredJoinName('Guest', { display_name: 'Guest 9', given_name: 42, name: 'Akula' })).toBe('Akula');
+  });
+  it('caps at 20 chars', () => {
+    expect(resolveRegisteredJoinName('Guest', { full_name: 'A'.repeat(30) })).toBe('A'.repeat(20));
+  });
+  it('null when nothing usable', () => {
+    expect(resolveRegisteredJoinName('Guest', { display_name: '  ' })).toBeNull();
+    expect(resolveRegisteredJoinName(undefined, undefined)).toBeNull();
   });
 });
