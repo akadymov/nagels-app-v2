@@ -85,7 +85,7 @@ export async function getActiveRoom(): Promise<string | null> {
   }
 }
 
-async function getActiveRoomMeta(): Promise<ActiveRoomMeta | null> {
+export async function getActiveRoomMeta(): Promise<ActiveRoomMeta | null> {
   try {
     const raw = await AsyncStorage.getItem(ACTIVE_ROOM_META_KEY);
     if (!raw) return null;

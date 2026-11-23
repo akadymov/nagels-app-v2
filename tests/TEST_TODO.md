@@ -19,7 +19,7 @@ Auto-maintained partially by `scripts/test-coverage-check.ts`.
 - [ ] `betting-btn-share-spectator` — src/components/betting/BettingPhase.tsx:857
 - [ ] `betting-leave` — src/components/betting/BettingPhase.tsx:773
 - [ ] `btn-add-offline-player` — src/components/scorekeeper/AddOfflinePlayer.tsx:56
-- [ ] `btn-cancel-modal` — src/components/ConfirmModal.tsx:33
+- [ ] `btn-cancel-modal` — src/components/ConfirmModal.tsx:21
 - [ ] `btn-edit-nickname` — src/components/SettingsBody.tsx:372
 - [ ] `btn-invite-discord` — src/components/DiscordInviteButton.tsx:32
 - [ ] `btn-kill-game` — src/components/PausedOverlay.tsx:56
@@ -37,7 +37,7 @@ Auto-maintained partially by `scripts/test-coverage-check.ts`.
 - [ ] `btn-transfer-done` — src/screens/TransferRatingModal.tsx:289
 - [ ] `btn-transfer-rating` — src/components/SettingsBody.tsx:507
 - [ ] `btn-welcome-signout` — src/screens/WelcomeScreen.tsx:161
-- [ ] `confirm-modal` — src/components/ConfirmModal.tsx:24
+- [ ] `confirm-modal` — src/components/ConfirmModal.tsx:27
 - [ ] `dealer-button` — src/screens/GameTableScreen.tsx:1519
 - [ ] `desktop-primer-skip` — src/components/DesktopWelcomePane.tsx:105
 - [ ] `desktop-welcome-learn` — src/components/DesktopWelcomePane.tsx:197
@@ -57,6 +57,8 @@ Auto-maintained partially by `scripts/test-coverage-check.ts`.
 - [ ] `join-nickname` — src/screens/JoinRoomScreen.tsx:178
 - [ ] `join-screen` — src/screens/JoinRoomScreen.tsx:232
 - [ ] `join-submit` — src/screens/JoinRoomScreen.tsx:208
+- [ ] `join-switch-confirm` — src/navigation/AppNavigator.tsx:406
+- [ ] `join-switch-stay` — src/navigation/AppNavigator.tsx:407
 - [ ] `join-to-lobby` — src/screens/JoinRoomScreen.tsx:218
 - [ ] `last-trick-close` — src/screens/GameTableScreen.tsx:1928
 - [ ] `left-mid-game-banner` — src/screens/WaitingRoomScreen.tsx:493

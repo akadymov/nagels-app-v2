@@ -3,7 +3,7 @@
  * Stack navigator for main app flow
  */
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform, View, Text, StyleSheet, ActivityIndicator } from 'react-native';
 import { NavigationContainer, useNavigation, createNavigationContainerRef } from '@react-navigation/native';
 import { createStackNavigator } from '@react-navigation/stack';
@@ -11,6 +11,8 @@ import { FeedbackButton } from '../components/FeedbackButton';
 import { SettingsModal } from '../components/SettingsModal';
 import { TournamentSetupScreen, TournamentRecorderScreen, TournamentTvScreen } from '../screens/tournament';
 import { CrossDeviceRejoinGuard } from '../components/CrossDeviceRejoinGuard';
+import { ConfirmModal } from '../components/ConfirmModal';
+import { useTranslation } from 'react-i18next';
 import { useSettingsUIStore } from '../store/settingsUIStore';
 import {
   WelcomeScreen,
@@ -33,6 +35,19 @@ import { useIsDesktop } from '../hooks/useIsDesktop';
 import { useIsDiscordActivity } from '../hooks/useIsDiscordActivity';
 import { useDiscordAutoJoin } from '../hooks/useDiscordAutoJoin';
 import { getDiscordProfile } from '../lib/discord/bootstrap';
+import { isDiscordActivity } from '../lib/discord/context';
+import {
+  savePendingJoin,
+  loadPendingJoin,
+  clearPendingJoin,
+  makePendingJoin,
+} from '../lib/pendingJoin';
+import {
+  resolveStartup,
+  performJoin,
+  getActiveRoomInfo,
+  leaveActiveRoom,
+} from '../lib/joinFlow';
 import { DesktopLobbyScreen } from '../screens/desktop/DesktopLobbyScreen';
 import { DesktopWelcomeAuth } from '../screens/desktop/DesktopWelcomeAuth';
 import { DesktopGameLayout } from '../screens/desktop/DesktopGameLayout';
@@ -104,6 +119,12 @@ let _initialJoinAsSpectator = false;
 if (typeof window !== 'undefined' && window.location.search) {
   const params = new URLSearchParams(window.location.search);
   _initialJoinAsSpectator = params.get('as') === 'spectator';
+}
+// Persist the invite link as a pending join right away (fire-and-forget) so
+// CrossDeviceRejoinGuard, which skips while a pending join exists, can't
+// race the startup decision with an auth SIGNED_IN rejoin.
+if (_initialJoinCode) {
+  savePendingJoin(makePendingJoin(_initialJoinCode, _initialJoinAsSpectator, Date.now())).catch(() => {});
 }
 
 /**
@@ -259,29 +280,133 @@ const RejoinGuard: React.FC = () => {
     }
   }, [isInitialized, user, navigation]);
 
+  const { t } = useTranslation();
+  const [switchPrompt, setSwitchPrompt] = useState<
+    { from: string; code: string; asSpectator: boolean } | null
+  >(null);
+
+  // Restore the stored active room (today's boot-time rejoin).
+  const rejoinActive = useCallback(async (lobbyIfNone: boolean) => {
+    try {
+      const { tryRestoreActiveRoom } = await import('../lib/activeRoom');
+      const target = await tryRestoreActiveRoom();
+      if (target === 'GameTable') {
+        // Restored room is always multiplayer (active_room_id_v1 is only
+        // written by Lobby create/join). GameTableScreen defaults
+        // isMultiplayer to false, so without this param it would mount
+        // in solo-bot mode and ignore the hydrated room store.
+        (navigation as any).navigate('GameTable', { isMultiplayer: true });
+      } else if (target === 'WaitingRoom') {
+        navigation.navigate(target);
+      } else if (lobbyIfNone) {
+        // e.g. a paused room: the lobby's frozen-room card is the way back.
+        navigation.navigate('Lobby');
+      }
+    } catch (err) {
+      console.warn('[rejoin] tryRestoreActiveRoom threw:', err);
+    }
+  }, [navigation]);
+
+  // Follow the invite link: registered → join now; otherwise → Join screen.
+  const continueWithLink = useCallback(async (
+    code: string, asSpectator: boolean, leaveFirst: boolean,
+  ) => {
+    if (leaveFirst) await leaveActiveRoom();
+    const { user: u, isGuest } = useAuthStore.getState();
+    if (!(u && !isGuest)) {
+      navigation.navigate('JoinRoom', { code, asSpectator });
+      return;
+    }
+    const displayName = useAuthStore.getState().displayName || 'Guest';
+    const outcome = await performJoin({ code, asSpectator, displayName });
+    if (outcome.ok) {
+      await clearPendingJoin().catch(() => {});
+      navigation.navigate(
+        outcome.target,
+        outcome.target === 'GameTable' ? { isMultiplayer: true } : undefined,
+      );
+    } else {
+      navigation.navigate('JoinRoom', { code, asSpectator, errorKey: outcome.errorKey });
+    }
+  }, [navigation]);
+
+  // ONE startup decision: invite link / pending join (post-Google resume) vs
+  // the stored active room. Replaces the separate rejoin effect and the
+  // NavigatorGuard /join/ block, which used to race each other.
   useEffect(() => {
     if (!isInitialized || rejoinAttempted.current) return;
     rejoinAttempted.current = true;
     void (async () => {
       try {
-        const { tryRestoreActiveRoom } = await import('../lib/activeRoom');
-        const target = await tryRestoreActiveRoom();
-        if (target === 'GameTable') {
-          // Restored room is always multiplayer (active_room_id_v1 is only
-          // written by Lobby create/join). GameTableScreen defaults
-          // isMultiplayer to false, so without this param it would mount
-          // in solo-bot mode and ignore the hydrated room store.
-          (navigation as any).navigate('GameTable', { isMultiplayer: true });
-        } else if (target === 'WaitingRoom') {
-          navigation.navigate(target);
+        // Discord Activity: no invite-link gate, keep the plain rejoin.
+        const discord = isDiscordActivity();
+        const linkCode = !discord && Platform.OS === 'web' ? _initialJoinCode : null;
+        if (linkCode) {
+          await savePendingJoin(makePendingJoin(linkCode, _initialJoinAsSpectator, Date.now()));
+          // Strip the path so a refresh doesn't re-trigger the link.
+          if (typeof window !== 'undefined') window.history.replaceState(null, '', '/');
+        }
+        const pending = discord ? null : await loadPendingJoin();
+        const { user: u, isGuest } = useAuthStore.getState();
+        const active = (linkCode || pending) ? await getActiveRoomInfo() : null;
+        const decision = resolveStartup({
+          linkCode,
+          linkSpectator: _initialJoinAsSpectator,
+          pending,
+          isRegistered: !!u && !isGuest,
+          active,
+        });
+        console.log('[startup] decision:', decision.kind);
+        switch (decision.kind) {
+          case 'rejoin':
+            await rejoinActive(false);
+            return;
+          case 'same-room':
+            await clearPendingJoin().catch(() => {});
+            await rejoinActive(true);
+            return;
+          case 'confirm-switch':
+            setSwitchPrompt({ from: decision.from, code: decision.code, asSpectator: decision.asSpectator });
+            return;
+          case 'join-now':
+          case 'join-screen':
+            await continueWithLink(decision.code, decision.asSpectator, decision.leaveFirst);
+            return;
         }
       } catch (err) {
-        console.warn('[rejoin] tryRestoreActiveRoom threw:', err);
+        console.warn('[startup] decision failed:', err);
       }
     })();
-  }, [isInitialized, navigation]);
+  }, [isInitialized, navigation, rejoinActive, continueWithLink]);
 
-  return null;
+  const handleSwitchLeave = useCallback(() => {
+    const p = switchPrompt;
+    setSwitchPrompt(null);
+    if (p) void continueWithLink(p.code, p.asSpectator, true);
+  }, [switchPrompt, continueWithLink]);
+
+  const handleSwitchStay = useCallback(() => {
+    setSwitchPrompt(null);
+    void (async () => {
+      await clearPendingJoin().catch(() => {});
+      await rejoinActive(true);
+    })();
+  }, [rejoinActive]);
+
+  return (
+    <ConfirmModal
+      visible={!!switchPrompt}
+      title={t('join.switchTitle', { from: switchPrompt?.from ?? '' })}
+      body={t('join.switchBody', { from: switchPrompt?.from ?? '', to: switchPrompt?.code ?? '' })}
+      confirmLabel={t('join.switchLeave')}
+      cancelLabel={t('join.switchStay')}
+      danger
+      onConfirm={handleSwitchLeave}
+      onCancel={handleSwitchStay}
+      confirmTestID="join-switch-confirm"
+      cancelTestID="join-switch-stay"
+    />
+  );
 };
 
 // ============================================================
@@ -380,48 +505,6 @@ const NavigatorGuard: React.FC = () => {
       console.log('[NavigatorGuard] URL path /reset-password → ResetPassword');
       navigation.navigate('ResetPassword');
       return;
-    }
-
-    // Invite-link deep link: /join/ABCDEF — extract the code, auto-join.
-    // We use _initialJoinCode (captured at module load) because React Navigation's
-    // linking system rewrites window.location.pathname before this guard runs.
-    if (Platform.OS === 'web' && typeof window !== 'undefined' && _initialJoinCode) {
-      const code = _initialJoinCode;
-      console.log('[NavigatorGuard] /join/ deeplink matched, code=', code);
-      // Strip the path so refresh doesn't loop.
-      window.history.replaceState(null, '', '/');
-      (async () => {
-        const { getSupabaseClient } = await import('../lib/supabase/client');
-        const supabase = getSupabaseClient();
-        let session = null as any;
-        for (let i = 0; i < 30 && !session; i++) {
-          const { data } = await supabase.auth.getSession();
-          session = data.session;
-          if (!session) await new Promise((r) => setTimeout(r, 100));
-        }
-        if (!session) {
-          (window as any).alert(`Couldn't sign in to join ${code}. Try refresh.`);
-          return;
-        }
-
-        const { performJoin } = await import('../lib/joinFlow');
-        const displayName = useAuthStore.getState().displayName || 'Guest';
-        const outcome = await performJoin({
-          code,
-          asSpectator: !!_initialJoinAsSpectator,
-          displayName,
-        });
-        if (outcome.ok) {
-          navigation.navigate(
-            outcome.target,
-            outcome.target === 'GameTable' ? { isMultiplayer: true } : undefined,
-          );
-        } else {
-          // Temporary: replaced by the Join screen error UI (Task 4).
-          const i18n = require('../i18n/config').default;
-          (window as any).alert(i18n.t(outcome.errorKey, { code }));
-        }
-      })();
     }
   }, [isLoading, isInitialized, navigation]);
 

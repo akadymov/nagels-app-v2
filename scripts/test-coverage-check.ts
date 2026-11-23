@@ -76,6 +76,10 @@ const TEMPLATE_TESTID_RE = /testID=\{`([a-zA-Z0-9_-]*)\$\{/g;
 // betting-chat-input, …) read as orphans. Both casings exist in the
 // codebase (case-insensitive match).
 const TESTID_PREFIX_PROP_RE = /testI[Dd]Prefix=["']([a-zA-Z0-9_-]+)["']/g;
+// Captures testIDs forwarded through named props, e.g.
+// <ConfirmModal confirmTestID="join-switch-confirm" /> and the component's
+// own destructuring default `confirmTestID = 'btn-confirm-modal'`.
+const FORWARDED_TESTID_PROP_RE = /\b[a-z][a-zA-Z]*TestID\s*=\s*["']([a-zA-Z0-9_-]+)["']/g;
 
 function extractFromSrc(): SrcTestId[] {
   const files = walk(SRC_DIR, /\.(ts|tsx)$/);
@@ -98,6 +102,10 @@ function extractFromSrc(): SrcTestId[] {
       while ((m = TESTID_PREFIX_PROP_RE.exec(line)) !== null) {
         // <PillRow testIDPrefix="theme" /> generates "theme-<opt.key>" ids.
         out.push({ id: `${m[1]}-`, file, line: i + 1, kind: 'template-prefix' });
+      }
+      FORWARDED_TESTID_PROP_RE.lastIndex = 0;
+      while ((m = FORWARDED_TESTID_PROP_RE.exec(line)) !== null) {
+        out.push({ id: m[1], file, line: i + 1, kind: 'static' });
       }
     }
   }

@@ -4,6 +4,7 @@
  */
 
 import { useRoomStore } from '../store/roomStore';
+import type { PendingJoin } from './pendingJoin';
 
 export type ActiveRoomInfo = { code: string; phase: string } | null;
 
@@ -17,6 +18,40 @@ export function decideActiveRoomConflict(
   if (active.code.toUpperCase() === linkCode.toUpperCase()) return 'same';
   if (active.phase === 'waiting' || active.phase === 'finished') return 'leave-silently';
   return 'ask';
+}
+
+export type StartupDecision =
+  | { kind: 'rejoin' }
+  | { kind: 'same-room' }
+  | { kind: 'join-now'; code: string; asSpectator: boolean; leaveFirst: boolean }
+  | { kind: 'join-screen'; code: string; asSpectator: boolean; leaveFirst: boolean }
+  | { kind: 'confirm-switch'; from: string; code: string; asSpectator: boolean };
+
+/**
+ * The single app-start decision: reconcile an invite link (fresh URL or a
+ * pending join persisted across the Google redirect) with the user's active
+ * room. Pure — the navigator performs any leave/navigation it implies.
+ */
+export function resolveStartup(args: {
+  linkCode: string | null;
+  linkSpectator: boolean;
+  pending: PendingJoin | null;
+  isRegistered: boolean;
+  active: ActiveRoomInfo;
+}): StartupDecision {
+  const { linkCode, linkSpectator, pending, isRegistered, active } = args;
+  const rawCode = linkCode ?? pending?.code ?? null;
+  if (!rawCode) return { kind: 'rejoin' };
+  const code = rawCode.toUpperCase();
+  const asSpectator = linkCode ? linkSpectator : !!pending?.asSpectator;
+
+  const conflict = decideActiveRoomConflict(active, code);
+  if (conflict === 'same') return { kind: 'same-room' };
+  if (conflict === 'ask') return { kind: 'confirm-switch', from: active!.code, code, asSpectator };
+  const leaveFirst = conflict === 'leave-silently';
+  return isRegistered
+    ? { kind: 'join-now', code, asSpectator, leaveFirst }
+    : { kind: 'join-screen', code, asSpectator, leaveFirst };
 }
 
 const SPECTATOR_ERRORS: Record<string, string> = {
@@ -108,5 +143,30 @@ export async function getActiveRoomInfo(): Promise<ActiveRoomInfo> {
     return { code: room.code, phase: room.phase };
   } catch {
     return null;
+  }
+}
+
+/**
+ * Leave the locally stored active room (player or spectator) and clear the
+ * cache. Used when an invite link replaces the current room. Best-effort:
+ * the cache is cleared even if the server call fails.
+ */
+export async function leaveActiveRoom(): Promise<void> {
+  try {
+    const { getActiveRoom, getActiveRoomMeta, clearActiveRoom } = await import('./activeRoom');
+    const roomId = await getActiveRoom();
+    if (roomId) {
+      const meta = await getActiveRoomMeta();
+      const { gameClient } = await import('./gameClient');
+      try {
+        if (meta?.role === 'spectator') await gameClient.leaveRoomAsSpectator(roomId);
+        else await gameClient.leaveRoom(roomId);
+      } catch (err) {
+        console.warn('[joinFlow] leaveActiveRoom server call failed:', err);
+      }
+    }
+    await clearActiveRoom();
+  } catch (err) {
+    console.warn('[joinFlow] leaveActiveRoom failed:', err);
   }
 }

@@ -12,10 +12,13 @@ export interface ConfirmModalProps {
   danger?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
+  confirmTestID?: string;
+  cancelTestID?: string;
 }
 
 export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   visible, title, body, confirmLabel, cancelLabel, danger, onConfirm, onCancel,
+  confirmTestID = 'btn-confirm-modal', cancelTestID = 'btn-cancel-modal',
 }) => {
   const { colors } = useTheme();
   const confirmBg = danger ? colors.error : colors.accent;
@@ -26,11 +29,11 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
         <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.accent }]}>
           <Text style={[styles.title, { color: colors.accent }]}>{title}</Text>
           <Text style={[styles.body, { color: colors.textSecondary }]}>{body}</Text>
-          <Pressable testID="btn-confirm-modal" onPress={onConfirm}
+          <Pressable testID={confirmTestID} onPress={onConfirm}
             style={[styles.btnPrimary, { backgroundColor: confirmBg }]}>
             <Text style={[styles.btnPrimaryText, { color: '#fff' }]}>{confirmLabel}</Text>
           </Pressable>
-          <Pressable testID="btn-cancel-modal" onPress={onCancel} style={styles.btnGhost}>
+          <Pressable testID={cancelTestID} onPress={onCancel} style={styles.btnGhost}>
             <Text style={[styles.btnGhostText, { color: colors.textSecondary }]}>{cancelLabel}</Text>
           </Pressable>
         </View>

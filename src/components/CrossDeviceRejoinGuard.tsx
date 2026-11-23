@@ -48,6 +48,14 @@ export function CrossDeviceRejoinGuard({ navigationRef }: Props) {
       lastCheckMs = now;
       // Already in a room on this device — realtime keeps us synced.
       if (useRoomStore.getState().snapshot?.room?.id) return;
+      // An invite link is being handled (startup decision in RejoinGuard or
+      // the Join screen). Pulling the user back into their old room here
+      // would race that flow — e.g. SIGNED_IN after Google / email sign-in.
+      if (navigationRef.isReady() && navigationRef.getCurrentRoute()?.name === 'JoinRoom') return;
+      try {
+        const { loadPendingJoin } = await import('../lib/pendingJoin');
+        if (await loadPendingJoin()) return;
+      } catch {}
       try {
         const { tryRestoreActiveRoom } = await import('../lib/activeRoom');
         const dest = await tryRestoreActiveRoom();
