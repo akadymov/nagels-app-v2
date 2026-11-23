@@ -264,6 +264,26 @@
     "switchFailed": "No se pudo cambiar el rol: {{error}}",
     "spectatorsTitle": "Espectadores"
   },
+  "join": {
+    "title": "Te han invitado a la sala {{code}}",
+    "titleSpectator": "Te han invitado a ver la sala {{code}}",
+    "google": "Continuar con Google",
+    "email": "Entrar con correo",
+    "or": "o",
+    "nickname": "Apodo",
+    "nicknamePlaceholder": "Tu nombre en la mesa",
+    "submit": "Entrar como invitado",
+    "submitSpectator": "Ver como invitado",
+    "toLobby": "Ir al lobby",
+    "errorNotFound": "Sala no encontrada. Revisa el enlace.",
+    "errorFull": "Esta sala está llena.",
+    "errorStarted": "Esta partida ya ha empezado.",
+    "errorGeneric": "No se pudo entrar a la sala. Inténtalo de nuevo.",
+    "switchTitle": "Estás en una partida en la sala {{from}}",
+    "switchBody": "¿Salir e ir a la sala {{to}}? Si eres el anfitrión, la partida termina para todos.",
+    "switchLeave": "Salir e ir",
+    "switchStay": "Quedarme"
+  },
   "gameMode": {
     "skipOnes": "Sin rondas de 1 carta",
     "skipOnesHint": "El centro de la escalera se queda en 2 cartas"

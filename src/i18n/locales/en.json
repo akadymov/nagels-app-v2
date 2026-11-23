@@ -264,6 +264,26 @@
     "switchFailed": "Couldn't switch role: {{error}}",
     "spectatorsTitle": "Spectators"
   },
+  "join": {
+    "title": "You're invited to room {{code}}",
+    "titleSpectator": "You're invited to watch room {{code}}",
+    "google": "Continue with Google",
+    "email": "Sign in with email",
+    "or": "or",
+    "nickname": "Nickname",
+    "nicknamePlaceholder": "Your name at the table",
+    "submit": "Join as guest",
+    "submitSpectator": "Watch as guest",
+    "toLobby": "Go to lobby",
+    "errorNotFound": "Room not found. Check the link.",
+    "errorFull": "This room is full.",
+    "errorStarted": "This game has already started.",
+    "errorGeneric": "Couldn't join the room. Try again.",
+    "switchTitle": "You're in a game in room {{from}}",
+    "switchBody": "Leave it and go to room {{to}}? If you're the host, the game ends for everyone.",
+    "switchLeave": "Leave and go",
+    "switchStay": "Stay"
+  },
   "gameMode": {
     "skipOnes": "Skip 1-card rounds",
     "skipOnesHint": "Middle of the ladder stays at 2 cards"

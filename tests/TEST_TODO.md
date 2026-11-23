@@ -51,6 +51,13 @@ Auto-maintained partially by `scripts/test-coverage-check.ts`.
 - [ ] `input-offline-player` — src/components/scorekeeper/AddOfflinePlayer.tsx:50
 - [ ] `input-recipient-email` — src/screens/TransferRatingModal.tsx:145
 - [ ] `input-transfer-amount` — src/screens/TransferRatingModal.tsx:165
+- [ ] `join-email` — src/screens/JoinRoomScreen.tsx:164
+- [ ] `join-error` — src/screens/JoinRoomScreen.tsx:211
+- [ ] `join-google` — src/screens/JoinRoomScreen.tsx:153
+- [ ] `join-nickname` — src/screens/JoinRoomScreen.tsx:178
+- [ ] `join-screen` — src/screens/JoinRoomScreen.tsx:232
+- [ ] `join-submit` — src/screens/JoinRoomScreen.tsx:208
+- [ ] `join-to-lobby` — src/screens/JoinRoomScreen.tsx:218
 - [ ] `last-trick-close` — src/screens/GameTableScreen.tsx:1928
 - [ ] `left-mid-game-banner` — src/screens/WaitingRoomScreen.tsx:493
 - [ ] `lobby-paused-card` — src/screens/LobbyScreen.tsx:498

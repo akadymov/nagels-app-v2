@@ -42,13 +42,15 @@ type AuthTab = 'signIn' | 'signUp';
 export interface AuthModalProps {
   visible: boolean;
   onClose: () => void;
+  /** Called once after a successful email sign-in or sign-up. */
+  onSignedIn?: () => void;
 }
 
 // ============================================================
 // COMPONENT
 // ============================================================
 
-export const AuthModal: React.FC<AuthModalProps> = ({ visible, onClose }) => {
+export const AuthModal: React.FC<AuthModalProps> = ({ visible, onClose, onSignedIn }) => {
   const { t } = useTranslation();
   const { user, isGuest, displayName, setUser, setDisplayName } = useAuthStore();
 
@@ -90,6 +92,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ visible, onClose }) => {
       // Refresh guest session (anonymous → registered upgrade)
       await getGuestSession();
       setSuccessMsg(t('auth.signedIn', { name: playerName }));
+      onSignedIn?.();
       setTimeout(handleClose, 1000);
     } catch (err: any) {
       const key = err.message as string;
@@ -97,7 +100,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ visible, onClose }) => {
     } finally {
       setIsLoading(false);
     }
-  }, [email, password, t, setUser, setDisplayName, handleClose]);
+  }, [email, password, t, setUser, setDisplayName, handleClose, onSignedIn]);
 
   // ---- Sign Up ----
   const handleSignUp = useCallback(async () => {
@@ -121,6 +124,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ visible, onClose }) => {
       setDisplayName(playerName);
       await getGuestSession();
       setSuccessMsg(t('auth.accountCreated'));
+      onSignedIn?.();
       setTimeout(handleClose, 1200);
     } catch (err: any) {
       const key = err.message as string;
@@ -128,7 +132,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ visible, onClose }) => {
     } finally {
       setIsLoading(false);
     }
-  }, [email, password, name, isGuest, user, t, setUser, setDisplayName, handleClose]);
+  }, [email, password, name, isGuest, user, t, setUser, setDisplayName, handleClose, onSignedIn]);
 
   // ---- Sign Out ----
   const handleSignOut = useCallback(async () => {

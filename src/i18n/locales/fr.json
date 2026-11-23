@@ -259,6 +259,26 @@
     "switchFailed": "Changement de rôle impossible : {{error}}",
     "spectatorsTitle": "Spectateurs"
   },
+  "join": {
+    "title": "Tu es invité dans le salon {{code}}",
+    "titleSpectator": "Tu es invité à regarder le salon {{code}}",
+    "google": "Continuer avec Google",
+    "email": "Se connecter par e-mail",
+    "or": "ou",
+    "nickname": "Pseudo",
+    "nicknamePlaceholder": "Ton nom à la table",
+    "submit": "Rejoindre en invité",
+    "submitSpectator": "Regarder en invité",
+    "toLobby": "Aller au lobby",
+    "errorNotFound": "Salon introuvable. Vérifie le lien.",
+    "errorFull": "Ce salon est complet.",
+    "errorStarted": "Cette partie a déjà commencé.",
+    "errorGeneric": "Impossible de rejoindre le salon. Réessaie.",
+    "switchTitle": "Tu es dans une partie dans le salon {{from}}",
+    "switchBody": "La quitter et aller au salon {{to}} ? Si tu es l'hôte, la partie se termine pour tout le monde.",
+    "switchLeave": "Quitter et y aller",
+    "switchStay": "Rester"
+  },
   "gameMode": {
     "skipOnes": "Sauter les manches à 1 carte",
     "skipOnesHint": "Le milieu de l'échelle reste à 2 cartes"

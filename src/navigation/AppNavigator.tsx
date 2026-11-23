@@ -23,6 +23,7 @@ import {
   EmailConfirmedScreen,
 } from '../screens';
 import { ResetPasswordScreen } from '../screens/ResetPasswordScreen';
+import { JoinRoomScreen } from '../screens/JoinRoomScreen';
 import { Colors, Spacing, TextStyles } from '../constants';
 import { onAuthStateChange } from '../lib/supabase/authService';
 import { getGuestSession } from '../lib/supabase/auth';
@@ -52,6 +53,7 @@ export type RootStackParamList = {
     onSkip?: () => void;
   };
   Lobby: undefined;
+  JoinRoom: { code: string; asSpectator: boolean; errorKey?: string };
   WaitingRoom: {
     roomCode?: string;
   };
@@ -540,6 +542,24 @@ export const AppNavigator: React.FC<AppNavigatorProps> = () => {
                   onRoomCreated={() => (props.navigation as any).navigate('WaitingRoom')}
                   onRoomJoined={() => (props.navigation as any).navigate('WaitingRoom')}
                   onSettings={() => useSettingsUIStore.getState().open()}
+                />
+              )}
+            </Stack.Screen>
+
+            <Stack.Screen name="JoinRoom">
+              {(props) => (
+                <JoinRoomScreen
+                  code={props.route.params?.code ?? ''}
+                  asSpectator={!!props.route.params?.asSpectator}
+                  errorKey={props.route.params?.errorKey}
+                  onJoined={(target) => {
+                    if (target === 'GameTable') {
+                      (props.navigation as any).navigate('GameTable', { isMultiplayer: true });
+                    } else {
+                      (props.navigation as any).navigate('WaitingRoom');
+                    }
+                  }}
+                  onGoToLobby={() => (props.navigation as any).navigate('Lobby')}
                 />
               )}
             </Stack.Screen>
