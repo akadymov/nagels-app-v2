@@ -402,51 +402,22 @@ const NavigatorGuard: React.FC = () => {
           return;
         }
 
-        const { gameClient } = await import('../lib/gameClient');
-        const { setActiveRoom } = await import('../lib/activeRoom');
-        const { subscribeRoom } = await import('../lib/realtimeBroadcast');
-
-        if (_initialJoinAsSpectator) {
-          const result = await gameClient.joinRoomAsSpectator(code);
-          if (result.ok) {
-            const store = useRoomStore.getState();
-            store.setIsSpectator(true);
-            store.setMyPlayerId(result.session_id);
-            const snap = result.state as any;
-            store.applySnapshot(snap, Number(snap?.room?.version ?? 0));
-            await setActiveRoom(result.room_id, code, 'spectator');
-            subscribeRoom(result.room_id);
-            navigation.navigate('GameTable', { isMultiplayer: true });
-          } else {
-            const i18n = require('../i18n/config').default;
-            const raw = String(result.error ?? '');
-            const errMap: Record<string, string> = {
-              too_many_spectators:        'spectator.tooMany',
-              cannot_spectate_own_seat:   'spectator.cannotJoinAsPlayerAndSpectator',
-              room_not_found:             'spectator.roomNotFound',
-              room_finished:              'spectator.roomFinished',
-            };
-            const key = Object.keys(errMap).find((k) => raw.includes(k));
-            const msg = key ? i18n.t(errMap[key]) : i18n.t('spectator.cannotJoin', { code });
-            (window as any).alert(msg);
-          }
-          return;
-        }
-
+        const { performJoin } = await import('../lib/joinFlow');
         const displayName = useAuthStore.getState().displayName || 'Guest';
-        try {
-          const result = await gameClient.joinRoom(displayName, code);
-          console.log('[NavigatorGuard] auto-join result', result);
-          if (result.ok && result.state.room?.id) {
-            await setActiveRoom(result.state.room.id, result.state.room.code, 'player');
-            subscribeRoom(result.state.room.id);
-            navigation.navigate('WaitingRoom');
-          } else {
-            (window as any).alert(`Couldn't join ${code}: ${(result as any).error ?? 'unknown error'}`);
-          }
-        } catch (err) {
-          console.error('[NavigatorGuard] auto-join failed:', err);
-          (window as any).alert(`Auto-join failed: ${(err as Error)?.message ?? err}`);
+        const outcome = await performJoin({
+          code,
+          asSpectator: !!_initialJoinAsSpectator,
+          displayName,
+        });
+        if (outcome.ok) {
+          navigation.navigate(
+            outcome.target,
+            outcome.target === 'GameTable' ? { isMultiplayer: true } : undefined,
+          );
+        } else {
+          // Temporary: replaced by the Join screen error UI (Task 4).
+          const i18n = require('../i18n/config').default;
+          (window as any).alert(i18n.t(outcome.errorKey, { code }));
         }
       })();
     }
