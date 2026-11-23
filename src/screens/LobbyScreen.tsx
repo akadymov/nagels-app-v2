@@ -39,6 +39,7 @@ import { shouldShowBeforeCreateRoom } from '../lib/auth/promptGate';
 import { useNavigation } from '@react-navigation/native';
 import { UserAvatar } from '../components/UserAvatar';
 import { BrandSwitch } from '../components/BrandSwitch';
+import { syncSessionName } from '../lib/joinFlow';
 
 const { width: SW } = Dimensions.get('window');
 
@@ -315,6 +316,9 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
     setIsCreating(true);
     try {
       const displayName = (nameInput.trim() || playerName) ?? 'Guest';
+      // Server seats us under the session's stored name; push the lobby
+      // nickname onto the session first (see syncSessionName).
+      await syncSessionName(gameClient, displayName);
       const result = await gameClient.createRoom(displayName, playerCount ?? 4, 10, roomMode, announceTelegram);
       if (!result.ok) {
         const code = result.error || 'Failed to create room';
@@ -378,6 +382,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
     setIsJoining(true);
     try {
       const displayName = (nameInput.trim() || playerName) ?? 'Guest';
+      await syncSessionName(gameClient, displayName);
       const result = await gameClient.joinRoom(displayName, code);
       console.log('[Lobby] joinRoom response', result);
       if (!result.ok) {

@@ -99,7 +99,7 @@ export type JoinOutcome =
  * session first (no room_id → room_sessions only). Best-effort: a failure
  * must never block the join.
  */
-async function syncSessionName(
+export async function syncSessionName(
   gameClient: { setDisplayName: (name: string) => Promise<unknown> },
   displayName: string,
 ): Promise<void> {
