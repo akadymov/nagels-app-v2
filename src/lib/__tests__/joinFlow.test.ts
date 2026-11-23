@@ -4,7 +4,29 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
   removeItem: jest.fn(),
 }));
 
-import { decideActiveRoomConflict, mapJoinError, resolveStartup } from '../joinFlow';
+const mockGameClient = {
+  joinRoom: jest.fn(),
+  joinRoomAsSpectator: jest.fn(),
+  setDisplayName: jest.fn(),
+};
+jest.mock('../gameClient', () => ({ gameClient: mockGameClient }));
+const mockActiveRoom = {
+  setActiveRoom: jest.fn(),
+  getActiveRoom: jest.fn(),
+  getActiveRoomMeta: jest.fn(),
+};
+jest.mock('../activeRoom', () => mockActiveRoom);
+jest.mock('../realtimeBroadcast', () => ({ subscribeRoom: jest.fn() }));
+const mockRpc = jest.fn();
+jest.mock('../supabase/client', () => ({ getSupabaseClient: () => ({ rpc: mockRpc }) }));
+
+import {
+  decideActiveRoomConflict,
+  mapJoinError,
+  resolveStartup,
+  performJoin,
+  getActiveRoomInfo,
+} from '../joinFlow';
 
 describe('decideActiveRoomConflict', () => {
   it('none when no active room', () => {
@@ -18,6 +40,10 @@ describe('decideActiveRoomConflict', () => {
   });
   it('leaves silently from finished room', () => {
     expect(decideActiveRoomConflict({ code: 'BBBBBB', phase: 'finished' }, 'AAAAAA')).toBe('leave-silently');
+  });
+  it('asks when the active room state is unknown (lookup failed)', () => {
+    expect(decideActiveRoomConflict({ code: 'BBBBBB', phase: 'unknown' }, 'AAAAAA')).toBe('ask');
+    expect(decideActiveRoomConflict({ code: '', phase: 'unknown' }, 'AAAAAA')).toBe('ask');
   });
   it.each(['betting', 'playing', 'scoring', 'paused'])('asks when active room is mid-game (%s)', (phase) => {
     expect(decideActiveRoomConflict({ code: 'BBBBBB', phase }, 'AAAAAA')).toBe('ask');
@@ -93,5 +119,79 @@ describe('resolveStartup', () => {
     expect(resolveStartup({ ...base, linkCode: 'AAAAAA', active: { code: 'BBBBBB', phase: 'finished' } })).toEqual({
       kind: 'join-screen', code: 'AAAAAA', asSpectator: false, leaveFirst: true,
     });
+  });
+});
+
+describe('getActiveRoomInfo', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it('null when no active room is stored', async () => {
+    mockActiveRoom.getActiveRoom.mockResolvedValue(null);
+    expect(await getActiveRoomInfo()).toBeNull();
+    expect(mockRpc).not.toHaveBeenCalled();
+  });
+  it('code + phase from get_room_state', async () => {
+    mockActiveRoom.getActiveRoom.mockResolvedValue('room-1');
+    mockRpc.mockResolvedValue({ data: { room: { code: 'BBBBBB', phase: 'playing' } }, error: null });
+    expect(await getActiveRoomInfo()).toEqual({ code: 'BBBBBB', phase: 'playing' });
+  });
+  it('null when the room is genuinely gone (no error, room null)', async () => {
+    mockActiveRoom.getActiveRoom.mockResolvedValue('room-1');
+    mockRpc.mockResolvedValue({ data: { room: null }, error: null });
+    expect(await getActiveRoomInfo()).toBeNull();
+  });
+  it('unknown marker with stored code when the RPC errors', async () => {
+    mockActiveRoom.getActiveRoom.mockResolvedValue('room-1');
+    mockActiveRoom.getActiveRoomMeta.mockResolvedValue({ code: 'BBBBBB', role: 'player' });
+    mockRpc.mockResolvedValue({ data: null, error: { message: 'boom' } });
+    expect(await getActiveRoomInfo()).toEqual({ code: 'BBBBBB', phase: 'unknown' });
+  });
+  it('unknown marker when the RPC throws (no stored meta)', async () => {
+    mockActiveRoom.getActiveRoom.mockResolvedValue('room-1');
+    mockActiveRoom.getActiveRoomMeta.mockResolvedValue(null);
+    mockRpc.mockRejectedValue(new Error('network'));
+    expect(await getActiveRoomInfo()).toEqual({ code: '', phase: 'unknown' });
+  });
+});
+
+describe('performJoin display-name sync', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    mockGameClient.setDisplayName.mockResolvedValue({ ok: true });
+    mockGameClient.joinRoom.mockResolvedValue({ ok: true, state: { room: { id: 'r1', code: 'AAAAAA' } } });
+    mockGameClient.joinRoomAsSpectator.mockResolvedValue({
+      ok: true, room_id: 'r1', session_id: 's1', state: { room: { version: 1 } },
+    });
+  });
+
+  it('player: sets the session name before joining', async () => {
+    const order: string[] = [];
+    mockGameClient.setDisplayName.mockImplementation(async () => { order.push('set'); return { ok: true }; });
+    mockGameClient.joinRoom.mockImplementation(async () => {
+      order.push('join');
+      return { ok: true, state: { room: { id: 'r1', code: 'AAAAAA' } } };
+    });
+    const out = await performJoin({ code: 'AAAAAA', asSpectator: false, displayName: ' Ryabina ' });
+    expect(out).toEqual({ ok: true, target: 'WaitingRoom' });
+    expect(mockGameClient.setDisplayName).toHaveBeenCalledWith('Ryabina');
+    expect(order).toEqual(['set', 'join']);
+  });
+  it('player: setDisplayName failure does not block the join', async () => {
+    mockGameClient.setDisplayName.mockRejectedValue(new Error('boom'));
+    const out = await performJoin({ code: 'AAAAAA', asSpectator: false, displayName: 'Ryabina' });
+    expect(out).toEqual({ ok: true, target: 'WaitingRoom' });
+    expect(mockGameClient.joinRoom).toHaveBeenCalled();
+  });
+  it('player: placeholder name is not pushed to the session', async () => {
+    await performJoin({ code: 'AAAAAA', asSpectator: false, displayName: 'Guest 1234' });
+    expect(mockGameClient.setDisplayName).not.toHaveBeenCalled();
+    expect(mockGameClient.joinRoom).toHaveBeenCalled();
+  });
+  it('spectator: sets the session name (non-blocking) before spectating', async () => {
+    mockGameClient.setDisplayName.mockResolvedValue({ ok: false, error: 'x' });
+    const out = await performJoin({ code: 'AAAAAA', asSpectator: true, displayName: 'Ryabina' });
+    expect(out).toEqual({ ok: true, target: 'GameTable' });
+    expect(mockGameClient.setDisplayName).toHaveBeenCalledWith('Ryabina');
   });
 });

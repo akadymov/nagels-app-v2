@@ -77,4 +77,34 @@ test.describe('invite-link gate', () => {
       await ctxGuest.close();
     }
   });
+
+  // Regression: the server reuses an EXISTING room_sessions.display_name, so
+  // a guest who already has a session ("Guest NNNN") used to be seated under
+  // that old name. The guest first creates a room of their own (guaranteeing
+  // a session row), then follows the host's link — a waiting room is left
+  // silently — and picks a nickname. The host must see the nickname.
+  test('returning guest (existing session) joins via link under the new nickname', async ({ browser }) => {
+    const ctxHost = await browser.newContext({ ...MOBILE_VP });
+    const ctxGuest = await browser.newContext({ ...MOBILE_VP });
+    const host = await ctxHost.newPage();
+    const guest = await ctxGuest.newPage();
+
+    try {
+      await enterLobbyAsGuest(host);
+      const code = await createRoomAsHost(host, 2, 'host');
+
+      await enterLobbyAsGuest(guest);
+      await createRoomAsHost(guest, 2, 'guest-own-room');
+
+      await guest.goto(`/join/${code}`);
+      await expect(guest.locator('[data-testid="join-screen"]').first()).toBeVisible({ timeout: 15_000 });
+      await guest.locator('[data-testid="join-nickname"]').first().fill('Ryabina');
+      await guest.locator('[data-testid="join-submit"]').first().click();
+
+      await expect(host.getByText('Ryabina').first()).toBeVisible({ timeout: 15_000 });
+    } finally {
+      await ctxHost.close();
+      await ctxGuest.close();
+    }
+  });
 });
