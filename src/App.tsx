@@ -16,6 +16,7 @@ import { bootstrapDiscord } from './lib/discord/bootstrap';
 import { isDiscordActivity } from './lib/discord/context';
 import { useIsDiscordActivity } from './hooks/useIsDiscordActivity';
 import { useIsDesktop } from './hooks/useIsDesktop';
+import { initAnalytics } from './lib/analytics';
 
 function AppContent() {
   const { colors } = useTheme();
@@ -61,6 +62,10 @@ export default function App() {
     bootstrapDiscord()
       .catch((e) => console.error('[Discord] bootstrap failed', e))
       .finally(() => setReady(true));
+  }, []);
+
+  useEffect(() => {
+    initAnalytics();
   }, []);
 
   useEffect(() => {
